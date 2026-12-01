@@ -1,9 +1,9 @@
-import { D, allMetrics, metricsOf, msoaValue, groupValue, ewStats, fmt, displayName, coverageNote } from "./data.js";
+import { D, allMetrics, metricsOf, msoaValue, groupValue, ewStats, fmt, fmtTick, displayName, coverageNote } from "./data.js";
 import { compValue, fmtComp, critGap, weightLabel, groupTitle } from "./similarity.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const DEFAULT_METRICS = ["land.residential", "land.industry_commerce", "ruc.UN1", "density", "age.a65p", "cob.uk",
-  "eco.employed", "qual.l4p", "dep.d0"];
+  "eco.employed", "qual.l4p", "dep.d0", "conn.overall", "gva.per_job"];
 
 let chosen = new Set(DEFAULT_METRICS);
 let groups = [];          // [{name, colour, members, isSel, d, pop}]
@@ -70,7 +70,7 @@ function renderAreas() {
       const gap = critGap(c, selG.members, g.members);
       return c.comps.map((f, k) => {
         const a = compValue(f, selG.members), b = compValue(f, g.members);
-        return `<tr><td>${esc(f.label)}${f.ratio ? " <span class='muted'>(per km²)</span>" : ""}</td>
+        return `<tr><td>${esc(f.label)}${f.note ? ` <span class='muted'>(${esc(f.note)})</span>` : ""}</td>
           <td class="num">${fmtComp(f, a?.display)}</td><td class="num">${fmtComp(f, b?.display)}</td>
           ${k === 0 ? `<td rowspan="${c.comps.length}"><span class="gap-pill">${gap == null ? "n/a" : gap.toFixed(2)} · ${gapLabel(gap)}</span></td>` : ""}</tr>`;
       });
@@ -83,10 +83,10 @@ function renderAreas() {
   const ewComp = (f) => {
     let a = 0, b = 0;
     for (let i = 0; i < D.n; i++) if (f.num[i] != null && f.den[i] != null) { a += f.num[i]; b += f.den[i]; }
-    return b ? (f.ratio ? a / b : 100 * a / b) : null;
+    return b ? ((f.mult ?? 100) * a) / b : null;
   };
   const selProfile = !sim ? "<div></div>" : `<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Your selection</th><th class="num">${sim.active.some((c) => c.coverage === "E") ? "E&amp;W / England" : "E&amp;W"}</th></tr></thead><tbody>
-    ${sim.active.flatMap((c) => c.comps.map((f) => `<tr><td>${esc(f.label)}${f.ratio ? " <span class='muted'>(per km²)</span>" : ""}</td>
+    ${sim.active.flatMap((c) => c.comps.map((f) => `<tr><td>${esc(f.label)}${f.note ? ` <span class='muted'>(${esc(f.note)})</span>` : ""}</td>
       <td class="num">${fmtComp(f, compValue(f, selG.members)?.display)}</td><td class="num">${fmtComp(f, ewComp(f))}</td></tr>`)).join("")}
     </tbody></table>`;
 
@@ -155,11 +155,11 @@ function chartHTML(m, W) {
   const rows = groups.map((g) => {
     const members = g.members.map((i) => ({ i, v: msoaValue(m, i) })).filter((x) => x.v != null);
     const gv = groupValue(m, g.members);
-    return { g, members, value: gv.value, covered: gv.covered };
+    return { g, members, value: gv.value, covered: gv.covered, sum: gv.sum };
   });
   // CSV rows
   rows.forEach((r) => lastRows.push({
-    metric: m.label, dataset: ds.label, unit: m.ratio ? m.unit : "%", group: r.g.name,
+    metric: m.label, dataset: ds.label, unit: m.unit, group: r.g.name, total: m.kind === "total" ? r.sum : null,
     msoas: r.g.members.map((i) => D.msoa.code[i]).join(";"),
     value: r.value, min: r.members.length ? Math.min(...r.members.map((x) => x.v)) : null,
     max: r.members.length ? Math.max(...r.members.map((x) => x.v)) : null,
@@ -172,13 +172,12 @@ function chartHTML(m, W) {
   const plotW = W - L - R;
   const vals = [ew.p10, ew.p90, ew.value, ...rows.flatMap((r) => [r.value, ...r.members.map((x) => x.v)])].filter((v) => v != null);
   let sx, ticks;
-  if (m.ratio) {
-    const lo = Math.max(1, Math.min(...vals) * 0.8), hi = Math.max(...vals) * 1.25;
+  if (m.log) {
+    const pos = vals.filter((v) => v > 0);
+    const lo = Math.max(Math.min(...pos) * 0.8, Math.max(...pos) / 1e6), hi = Math.max(...pos) * 1.25;
     const a = Math.log10(lo), b = Math.log10(hi);
     sx = (v) => L + (plotW * (Math.log10(Math.max(v, lo)) - a)) / (b - a);
-    ticks = [1, 10, 100, 1000, 10000, 100000].filter((t) => t >= lo && t <= hi);
-    [3, 30, 300, 3000, 30000].forEach((t) => { if (t >= lo && t <= hi && ticks.length < 3) ticks.push(t); });
-    ticks.sort((p, q) => p - q);
+    ticks = logTicks(lo, hi);
   } else {
     let hi = Math.max(...vals);
     const step = hi > 60 ? 20 : hi > 30 ? 10 : hi > 12 ? 5 : hi > 5 ? 2 : 1;
@@ -196,7 +195,7 @@ function chartHTML(m, W) {
   // grid + ticks
   ticks.forEach((t) => {
     s += `<line x1="${sx(t)}" x2="${sx(t)}" y1="${top}" y2="${top + rowH * totalRows}" stroke="var(--grid)" stroke-width="1"/>`;
-    s += `<text x="${sx(t)}" y="${H - 6}" font-size="11" fill="var(--muted)" text-anchor="middle">${m.ratio ? t.toLocaleString("en-GB") : t + "%"}</text>`;
+    s += `<text x="${sx(t)}" y="${H - 6}" font-size="11" fill="var(--muted)" text-anchor="middle">${fmtTick(m, t)}</text>`;
   });
   // E&W line
   s += `<line x1="${sx(ew.value)}" x2="${sx(ew.value)}" y1="${top - 6}" y2="${top + rowH * totalRows}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
@@ -217,10 +216,10 @@ function chartHTML(m, W) {
     }
     r.members.forEach((x) => {
       s += `<circle cx="${sx(x.v)}" cy="${yy}" r="4" fill="var(--surface)" stroke="${col}" stroke-width="1.5"
-        data-tip="${esc(displayName(x.i))} (${esc(D.msoa.code[x.i])})<br><b>${fmt(m, x.v)}</b>${m.ratio ? " " + esc(m.unit) : ""}"/>`;
+        data-tip="${esc(displayName(x.i))} (${esc(D.msoa.code[x.i])})<br><b>${fmt(m, x.v)}</b>${unitSuffix(m)}"/>`;
     });
     s += `<circle cx="${sx(r.value)}" cy="${yy}" r="7" fill="${col}" stroke="var(--surface)" stroke-width="2"
-      data-tip="<b>${esc(r.g.name)}</b>: ${fmt(m, r.value)}${m.ratio ? " " + esc(m.unit) : ""} (combined)${r.covered < r.g.members.length ? "<br>" + (r.g.members.length - r.covered) + " area(s) not covered" : ""}"/>`;
+      data-tip="<b>${esc(r.g.name)}</b>: ${fmt(m, r.value)}${unitSuffix(m)} (combined)${m.kind === "total" && r.sum != null ? "<br>Group total " + fmt(m, r.sum) : ""}${r.covered < r.g.members.length ? "<br>" + (r.g.members.length - r.covered) + " area(s) not covered" : ""}"/>`;
     s += `<text x="${W - R + 10}" y="${yy + 4}" font-size="12" fill="var(--ink)" font-weight="600">${fmt(m, r.value)}</text>`;
   });
   // E&W distribution row: box and whisker of all MSOAs
@@ -232,8 +231,21 @@ function chartHTML(m, W) {
   s += `<line x1="${sx(ew.p50)}" x2="${sx(ew.p50)}" y1="${ye - 7}" y2="${ye + 7}" stroke="var(--ink)" stroke-width="2"/>`;
   s += `<text x="${W - R + 10}" y="${ye + 4}" font-size="12" fill="var(--ink-2)">${fmt(m, ew.value)}</text>`;
   s += `</svg>`;
-  const sub = `${esc(ds.label)} · ${esc(ds.universe)}${m.ratio ? " · log scale" : ""}${ds.coverage === "E" ? " · England only" : ""} · ${esc(ds.source)}`;
+  const sub = `${esc(ds.label)} · ${esc(ds.universe)}${m.log ? " · log scale" : ""}${(m.kind === "rate" || m.kind === "total") && ds.type !== "ratio" ? " · " + esc(m.unit) : ""}${ds.coverage === "E" ? " · England only" : ""} · ${esc(ds.source)}`;
   return `<div class="metric-block"><h4>${esc(m.label)}</h4><div class="sub">${sub}</div>${s}</div>`;
+}
+
+const unitSuffix = (m) => (m.kind === "rate" || m.kind === "total" ? " " + esc(m.unit) : "");
+// Log-axis ticks: 1-2-5 steps per decade; only powers of ten when that gives too many
+function logTicks(lo, hi) {
+  const all = [], decades = [];
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) {
+    for (const f of [1, 2, 5]) {
+      const t = +(f * 10 ** e).toPrecision(3);
+      if (t >= lo && t <= hi) { all.push(t); if (f === 1) decades.push(t); }
+    }
+  }
+  return all.length > 7 && decades.length >= 2 ? decades : all;
 }
 
 const tip = () => document.getElementById("tooltip");
@@ -253,8 +265,8 @@ export function downloadCSV() {
   lastRows = [];
   allMetrics().filter((m) => chosen.has(m.id)).forEach((m) => chartHTML(m, 800));
   if (!lastRows.length) return;
-  const cols = ["dataset", "metric", "unit", "group", "msoas", "value", "min", "max", "members", "ew", "ew_p25", "ew_p50", "ew_p75"];
-  const head = ["Dataset", "Metric", "Unit", "Group", "MSOA codes", "Group value (combined)", "Min MSOA", "Max MSOA", "MSOA values", "E&W value", "E&W MSOA 25th pct", "E&W MSOA median", "E&W MSOA 75th pct"];
+  const cols = ["dataset", "metric", "unit", "group", "msoas", "value", "total", "min", "max", "members", "ew", "ew_p25", "ew_p50", "ew_p75"];
+  const head = ["Dataset", "Metric", "Unit", "Group", "MSOA codes", "Group value (combined)", "Group total (totals only)", "Min MSOA", "Max MSOA", "MSOA values", "E&W value", "E&W MSOA 25th pct", "E&W MSOA median", "E&W MSOA 75th pct"];
   const q = (v) => {
     if (v == null) return "";
     if (typeof v === "number") return Number.isFinite(v) ? v.toFixed(3) : "";

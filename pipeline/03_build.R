@@ -13,6 +13,8 @@ msoa   <- readRDS(file.path(int_dir, "msoa_geom.rds"))
 lad    <- readRDS(file.path(int_dir, "lad_geom.rds"))
 lookup <- readRDS(file.path(int_dir, "msoa_lookup.rds"))
 values <- readRDS(file.path(int_dir, "values.rds"))
+values <- bind_rows(values, readRDS(file.path(int_dir, "values_extra.rds")))   # conn, gva, emp (02b)
+xmeta  <- readRDS(file.path(int_dir, "extra_meta.rds"))
 dens   <- readRDS(file.path(int_dir, "density.rds"))
 
 # Stable order: by MSOA code. i = 0-based index used everywhere in the front end.
@@ -95,6 +97,17 @@ dataset_values <- function(ds, keys, digits = 0) {
   setNames(lapply(keys, \(k) col_of(ds, k, digits)), keys)
 }
 
+# Short labels for the 18 BRES broad industrial groups (the data card has little room)
+EMP_SHORT <- list(agri = "Agriculture, forestry & fishing", mining = "Mining & utilities", manuf = "Manufacturing",
+  constr = "Construction", motor = "Motor trades", wholesale = "Wholesale", retail = "Retail",
+  transport = "Transport & storage", accom = "Accommodation & food", info = "Information & communication",
+  finance = "Finance & insurance", property = "Property", prof = "Professional & scientific",
+  admin = "Business admin & support", public = "Public admin & defence", educ = "Education",
+  health = "Health", arts = "Arts, recreation & other")
+# The keys were assigned by code order in 02b; check they match the Nomis labels
+stopifnot(all(mapply(function(k, l) grepl(substr(EMP_SHORT[[k]], 1, 5), l, ignore.case = TRUE),
+                     xmeta$emp_labels$key, xmeta$emp_labels$label)))
+
 DATASETS <- list(
   list(id = "age", label = "Age", universe = "All usual residents", type = "share", coverage = "EW",
        source = "Census 2021, TS007A", default = "a65p",
@@ -136,15 +149,47 @@ DATASETS <- list(
                    list(key = "other_developed", label = "Other developed (roads, community, utilities)"),
                    list(key = "agriculture", label = "Agriculture"),
                    list(key = "forest_open_water", label = "Forest, open land and water"),
-                   list(key = "other_open", label = "Outdoor recreation, undeveloped and vacant")))
+                   list(key = "other_open", label = "Outdoor recreation, undeveloped and vacant"))),
+  # Population-weighted mean of LSOA scores: stored as sum(score x pop) per key, denom = pop
+  list(id = "conn", label = "Transport connectivity", type = "score", coverage = "EW",
+       universe = "Score 0–100 (100 = best-connected place), population-weighted",
+       source = "DfT Transport Connectivity Metric 2025 (LSOA, population-weighted to MSOA)", default = "overall",
+       cats = list(list(key = "overall", label = "Overall connectivity (walk, cycle, public transport; excludes car)",
+                        short = "Overall (excl. car)"),
+                   list(key = "walk", label = "Connectivity by walking", short = "Walking"),
+                   list(key = "cycle", label = "Connectivity by cycling", short = "Cycling"),
+                   list(key = "pt", label = "Connectivity by public transport", short = "Public transport"),
+                   list(key = "car", label = "Connectivity by car", short = "Driving"))),
+  # Workplace-based GVA (ONS small area, LSOA 2011 -> MSOA 2021) and BRES jobs.
+  # kind total = sum / number of MSOAs (shown as the average per MSOA for groups)
+  list(id = "gva", label = paste0("Economic output (GVA ", xmeta$gva_year, ")"), type = "measures", coverage = "EW",
+       universe = "Workplace-based (GVA at current prices; jobs from BRES)",
+       source = paste0("ONS small area GVA estimates (", xmeta$gva_year, "); BRES ", xmeta$gva_year,
+                       " total employment; Census 2021 residents"), default = "per_job",
+       cats = list(list(key = "per_job", label = "GVA per job", short = "GVA per job", kind = "rate",
+                        num = "gva_m", den = "jobs", mult = 1e6, unit = "£ per job", prefix = "£", dp = 0),
+                   list(key = "per_res", label = "GVA per resident", short = "GVA per resident", kind = "rate",
+                        num = "gva_m", den = "pop", mult = 1e6, unit = "£ per resident", prefix = "£", dp = 0),
+                   list(key = "total", label = "Total GVA (£m; average per MSOA for groups)", short = "Total GVA (£m)",
+                        kind = "total", num = "gva_m", den = "n", unit = "£m per MSOA", prefix = "£", dp = 1),
+                   list(key = "jobs", label = paste0("Jobs (BRES ", xmeta$gva_year, " total employment; average per MSOA for groups)"),
+                        short = "Jobs", kind = "total", num = "jobs", den = "n", unit = "jobs per MSOA", dp = 0))),
+  list(id = "emp", label = paste0("Employment by industry (BRES ", xmeta$bres_year, ")"), type = "share", coverage = "EW",
+       universe = "Total employment (workplace-based)",
+       source = paste0("ONS Business Register and Employment Survey ", xmeta$bres_year,
+                       " (open access, via Nomis); excludes farm agriculture"), default = "retail",
+       cats = lapply(seq_len(nrow(xmeta$emp_labels)), function(k)
+         list(key = xmeta$emp_labels$key[k], label = xmeta$emp_labels$label[k], short = EMP_SHORT[[xmeta$emp_labels$key[k]]])))
 )
 
 vals_out <- list()
 for (d in DATASETS) {
   keys <- c("denom", vapply(d$cats, `[[`, "", "key"))
-  if (d$id %in% c("age", "cob", "eco", "qual", "dep")) vals_out[[d$id]] <- dataset_values(d$id, keys)
+  if (d$id %in% c("age", "cob", "eco", "qual", "dep", "conn", "emp")) vals_out[[d$id]] <- dataset_values(d$id, keys)
   if (d$id == "land") vals_out$land <- dataset_values("land", c(keys, "x_gardens"), digits = 1)
 }
+vals_out$gva <- c(list(gva_m = col_of("gva", "gva_m", 3)), dataset_values("gva", c("jobs", "pop", "n")))
+stopifnot(!anyNA(unlist(vals_out$conn)), !anyNA(unlist(vals_out$gva)), !anyNA(unlist(vals_out$emp)))
 pop <- dens$pop[match(ms$code, dens$code)]
 vals_out$density <- list(num = pop, den = round(dens$area_km2[match(ms$code, dens$code)], 4))
 ruc_keys <- vapply(DATASETS[[7]]$cats, `[[`, "", "key")
@@ -156,6 +201,8 @@ metrics <- list(
               attribution = c("Source: Office for National Statistics licensed under the Open Government Licence v3.0",
                               "Contains OS data © Crown copyright and database right",
                               "Land use: DLUHC Land use in England 2022 (OGL v3.0)",
+                              "Transport connectivity: Department for Transport, Transport Connectivity Metric 2025 (OGL v3.0)",
+                              "GVA: ONS small area GVA estimates (OGL v3.0); jobs: ONS BRES open access via Nomis",
                               "MSOA names: House of Commons Library (Open Parliament Licence)")),
   msoa = list(code = ms$code, ons = lookup$ons_name, hcl = lookup$hcl_name,
               lad = lookup$lad_code, ladnm = lookup$lad_name, ruc = lookup$ruc,
@@ -171,6 +218,12 @@ msg("E&W usual residents:", format(ew_pop, big.mark = ","))
 msg("E&W % born outside UK:", round(100 * (1 - sum(vals_out$cob$uk) / sum(vals_out$cob$denom)), 1))
 msg("Land use coverage:", sum(!is.na(vals_out$land$denom)), "MSOAs")
 stopifnot(abs(ew_pop - 59597542) < 5000)
+g <- vals_out$gva
+msg("E&W overall connectivity:", round(sum(vals_out$conn$overall) / sum(vals_out$conn$denom), 1),
+    "; MSOA range", paste(round(range(vals_out$conn$overall / vals_out$conn$denom), 1), collapse = " to "))
+msg("E&W GVA £", round(sum(g$gva_m)), "m; per resident £", round(1e6 * sum(g$gva_m) / sum(g$pop)),
+    "; per job £", round(1e6 * sum(g$gva_m) / sum(g$jobs)), "; jobs", format(sum(g$jobs), big.mark = ","))
+msg("MSOAs with 0 jobs (GVA per job n/a):", sum(g$jobs == 0))
 
 # 8. Write ---------------------------------------------------------------------
 write_geo <- function(x, path) {

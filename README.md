@@ -2,7 +2,7 @@
 
 An interactive map of Census 2021 data for the 7,264 MSOAs in England and Wales, inspired by ONS Census Maps. With it you can:
 
-- **Map:** colour MSOAs by one dataset: age, country of birth, economic activity, highest qualification, household deprivation, population density, rural/urban class or land use.
+- **Map:** colour MSOAs by one dataset: age, country of birth, economic activity, highest qualification, household deprivation, population density, rural/urban class, land use, transport connectivity, economic output (GVA and jobs) or employment by industry.
 - **Boundaries:** LAD boundaries show when zoomed out. Thin MSOA boundaries appear from zoom 9 upwards.
 - **Hover:** hovering an MSOA outlines it and shows a fixed-size card with bars for each category, plus a tick for the England and Wales (E&W) average.
 - **Select:** pick up to 5 neighbouring MSOAs and see them listed (code, House of Commons Library name, ONS name with LAD) with ✕ to remove. Combined statistics are calculated from summed counts.
@@ -21,6 +21,8 @@ pipeline/   R data pipeline (run once)
   00_setup.R            packages, sources, helpers
   01_fetch_boundaries.R MSOA 2021 boundaries + RUC 2021, LAD 2023, MSOA->LAD lookup, HoC Library names
   02_fetch_data.R       Census 2021 tables from Nomis + Land use in England 2022 (LSOA -> MSOA)
+  02b_fetch_access_economy.R  DfT transport connectivity (LSOA, population-weighted), ONS small area GVA
+                        (LSOA 2011 -> MSOA 2021), BRES employment (MSOA 2021)
   03_build.R            simplify (mapshaper), clip to coast, adjacency, write web/data/*
   run_all.R
 web/        static site (no build step)
@@ -103,6 +105,39 @@ Notes:
 - **If the OS style fails to load.** This happens with an invalid key, or a plan without NGD access. The tool switches to the fallback basemap and shows a message.
 - **The key is visible.** A key used in a browser can be seen by anyone using the page, so don't put it on a public site. Domain restrictions, where available, only stop casual reuse.
 
+## Transport connectivity, GVA and employment
+
+**Transport connectivity (DfT Transport Connectivity Metric 2025).**
+- **What the score means.** Scores run from 0 to 100, where 100 is the best-connected place in England and Wales.
+- **Categories.** The tool shows the overall score and the separate scores for walking, cycling, public transport and driving.
+- **The overall score excludes the car.** DfT builds it from public transport (about 52%), walking (about 40%) and cycling (about 8%).
+- **From LSOA to MSOA.** DfT publishes scores by LSOA 2021. Each MSOA's score is the population-weighted average of its LSOAs, using Census 2021 usual residents: `C_MSOA = Σ C_i·P_i / Σ P_i`. Groups and E&W are combined the same way.
+- **Caveats:**
+  - DfT labels these experimental statistics.
+  - Travel times assume services run as timetabled.
+  - Scores are relative to the best-connected place.
+  - DfT says modes shouldn't be compared directly with each other.
+
+**Economic output (GVA 2023).**
+- **Source.** ONS UK small area GVA estimates, total GVA at current prices.
+- **Geography conversion.** ONS publishes GVA on **2011** LSOAs. The pipeline converts it to 2021 MSOAs using the ONS exact LSOA 2011→2021 lookup:
+  - Split and complex LSOAs (about 5%) have their GVA shared out by 2021 population.
+  - The E&W total is preserved.
+- **Measures:**
+  - **GVA per job** = GVA ÷ BRES 2023 total employment.
+  - **GVA per resident** = GVA ÷ Census 2021 usual residents.
+  - **Total GVA** and **Jobs** are counts. For a group, the tool shows the **average per MSOA**, so groups sit on the same scale as single MSOAs; the group total is shown in tooltips and the CSV.
+- **Caveats:**
+  - GVA and jobs are counted where people work, not where they live. GVA per resident is therefore very high in city centres and business parks.
+  - ONS publishes small-area GVA as official statistics in development, and the figures are volatile.
+
+**Employment by industry (BRES, latest year).**
+- **Source.** Business Register and Employment Survey, open access via Nomis, published directly for 2021 MSOAs.
+- **Measure.** Total employment (employees plus working owners) in the 18 SIC 2007 broad industrial groups, shown as % of total employment.
+- **Rounding.** Open-access BRES is rounded, so the denominator is the sum of the 18 groups. Small MSOAs show some rounding noise.
+- **Coverage.** BRES excludes farm agriculture (SIC 01000).
+- **Data card.** With 18 categories, the card uses a compact one-line-per-industry layout. Only the first series shows a printed value; use the report for exact values.
+
 ## Similarity method
 
 - **Main criteria (on by default).**
@@ -112,7 +147,7 @@ Notes:
   - **Settlement type.** The share of residents in urban areas and the share in smaller rural areas (RUC 2021). Larger rural is the remainder. High weight.
   - **Distance from a major town or city.** The share of residents in "further" areas (RUC 2021). Medium weight.
 - **Mixed rural/urban classes.** Because both RUC criteria use residents' shares, a selection that spans several classes is matched to groups with a similar mix.
-- **Other criteria (off by default).** Population density (log), % aged 0–14, % aged 65+, % born outside the UK, % in employment, % Level 4+ qualifications, % of households deprived in 2+ dimensions, % agricultural land, and % forest/open land/water.
+- **Other criteria (off by default).** Population density (log), transport connectivity (overall score), GVA per job (log), % aged 0–14, % aged 65+, % born outside the UK, % in employment, % Level 4+ qualifications, % of households deprived in 2+ dimensions, % agricultural land, and % forest/open land/water.
 - **Scoring.** Each criterion is a ratio of summed counts, standardised as a z-score across all MSOAs. A criterion with two parts (settlement type) shares its weight between them.
 - **Weights.** Each criterion can be set to Off, Low, Medium or High under "Similarity criteria".
 - **Group profile.** A group's profile comes from its summed counts, not from averaging member percentages.
@@ -130,5 +165,9 @@ Notes:
 - **ONS Open Geography Portal:** MSOA (Dec 2021) BFE boundaries with RUC 2021; LAD (Dec 2023) BGC; MSOA21→LAD23 lookup. Open Government Licence (OGL) v3. Contains OS data © Crown copyright and database right.
 - **Census 2021 via Nomis:** tables TS007A, TS004, TS066, TS067, TS011 and TS006. OGL v3.
 - **DLUHC, Land use in England 2022:** Table P405b (hectares by LSOA 2021). OGL v3. England only.
+- **Department for Transport, Transport Connectivity Metric 2025:** LSOA 2021 scores. OGL v3.
+- **ONS UK small area GVA estimates (1998 to 2023 edition):** LSOA 2011, plus the ONS LSOA 2011→2021 lookup. OGL v3.
+- **ONS Business Register and Employment Survey (open access, via Nomis):** MSOA 2021 employment by broad industrial group. Nomis marks it "free for publication"; check the Nomis terms before reuse.
+- **Census 2021 TS001 via Nomis:** LSOA usual residents, used for weighting. OGL v3.
 - **House of Commons Library MSOA Names (v2):** Open Parliament Licence.
 - **Basemap:** OS NGD API – Tiles (© Crown copyright), or OpenFreeMap / © OpenStreetMap contributors.

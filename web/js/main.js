@@ -118,7 +118,9 @@ function applyMetric() {
   if (!lg) return;
   const ds = state.ds, m = state.metric;
   $("legend-title").textContent = ds.type === "class" || ds.type === "ratio" ? ds.label : m.label;
-  $("legend-sub").textContent = ds.type === "ratio" ? m.unit : ds.type === "class" ? "" : `% of ${ds.universe.toLowerCase()}`;
+  $("legend-sub").textContent = ds.type === "class" ? ""
+    : m.kind === "share" ? `% of ${ds.universe.toLowerCase()}`
+    : m.kind === "score" ? "Score 0–100 (100 = best-connected place)" : m.unit;
   let html = "";
   if (lg.type === "class") {
     html = lg.items.map((it) => `<div class="legend-row"><span class="legend-swatch" style="background:${it.colour}"></span>${esc(it.label)}</div>`).join("");

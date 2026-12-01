@@ -2,7 +2,7 @@
 # Run the whole pipeline with:  Rscript pipeline/run_all.R   (from the project root)
 
 required <- c("sf", "dplyr", "tidyr", "readr", "jsonlite", "httr2",
-              "rmapshaper", "readODS")
+              "rmapshaper", "readODS", "readxl")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) stop("Install missing packages first: ", paste(missing, collapse = ", "))
 
@@ -27,8 +27,23 @@ SRC <- list(
   lad_bgc    = paste0(ARCGIS, "/Local_Authority_Districts_December_2023_Boundaries_UK_BGC/FeatureServer/0/query"),
   hcl_names  = "https://houseofcommonslibrary.github.io/msoanames/MSOA-Names-Latest2.csv",
   nomis      = "https://www.nomisweb.co.uk/api/v01/dataset/",
-  landuse    = "https://assets.publishing.service.gov.uk/media/6356f96ce90e0777a7af42af/Live_Tables_-_Land_Use_Stock_2022_-_LSOA.ods"
+  landuse    = "https://assets.publishing.service.gov.uk/media/6356f96ce90e0777a7af42af/Live_Tables_-_Land_Use_Stock_2022_-_LSOA.ods",
+  # DfT Transport connectivity metric 2025 (OA / LSOA 2021, England and Wales)
+  connectivity = "https://assets.publishing.service.gov.uk/media/68c966fc07d9e92bc5517b80/connectivity_metrics_2025.ods",
+  # ONS UK small area GVA estimates 1998 to 2023 (LSOA 2011, current prices, £m)
+  gva        = "https://www.ons.gov.uk/file?uri=/economy/grossvalueaddedgva/datasets/uksmallareagvaestimates/1998to2023/uksmallareagvaestimates1998to2023.xlsx",
+  # LSOA 2011 -> LSOA 2021 exact lookup with change indicator (U/S/M/X)
+  lsoa11_21  = paste0(ARCGIS, "/LSOA11_LSOA21_LAD22_EW_LU_v5/FeatureServer/0/query")
 )
+GVA_YEAR <- "2023"
+
+# Nomis: Census 2021 TS001 (usual residents) for LSOA populations; BRES open access
+NOMIS_TS001 <- "NM_2021_1"
+NOMIS_BRES  <- "NM_189_1"
+BRES_BROAD  <- 163577857:163577874          # SIC 2007 broad industrial groups (18)
+BRES_TOTAL  <- 37748736
+# Nomis geography ids for the 9 English regions and Wales (used to page LSOA requests)
+NOMIS_REGIONS <- c(2013265921:2013265929, 2092957700)
 
 # Census 2021 tables on Nomis (MSOA 2021 = geography TYPE152)
 NOMIS_TABLES <- list(
@@ -102,4 +117,11 @@ nomis_fetch <- function(table) {
   stopifnot(!anyDuplicated(d[c("code", "cat")]), length(unique(d$code)) == 7264,
             nrow(d) == 7264 * length(cats))
   d
+}
+
+# Read a (cached) Nomis CSV request with numeric OBS_VALUE
+nomis_csv <- function(url, dest) {
+  cached_download(url, dest)
+  read_csv(dest, show_col_types = FALSE,
+           col_types = cols(.default = col_character(), OBS_VALUE = col_double()))
 }

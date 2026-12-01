@@ -1,4 +1,4 @@
-import { D, isWales, displayName } from "./data.js";
+import { D, isWales, displayName, fmt } from "./data.js";
 
 const CFG = window.MSOA_CONFIG;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -46,7 +46,13 @@ export function buildCriteria() {
       comps: [{ label: "Residents further from a major town or city", num: sumKeys("ruc", ["UF1", "RLF1", "RSF1"]), den: V.ruc.denom }] },
     // Other criteria (off by default)
     { id: "density", w: 0, label: "Population density",
-      comps: [{ label: "Population density (people per km²)", num: V.density.num, den: V.density.den, log: true, ratio: true }] },
+      comps: [{ label: "Population density", note: "people per km²", num: V.density.num, den: V.density.den, log: true, kind: "rate", mult: 1, dp: 0 }] },
+    { id: "conn", w: 0, label: "Transport connectivity",
+      help: "DfT connectivity score (0–100) by walking, cycling and public transport (excludes car), population-weighted.",
+      comps: [{ label: "Transport connectivity (overall)", note: "score 0–100", num: V.conn.overall, den: V.conn.denom, kind: "score", mult: 1 }] },
+    { id: "gvajob", w: 0, label: "GVA per job",
+      help: "Gross value added per job at workplaces in the area (ONS small area GVA and BRES, 2023). Compared on a log scale.",
+      comps: [{ label: "GVA per job", note: "£", num: V.gva.gva_m, den: V.gva.jobs, log: true, kind: "rate", mult: 1e6, prefix: "£", dp: 0 }] },
     { id: "young", w: 0, label: "Aged 0 to 14", comps: [{ label: "Aged 0 to 14", num: V.age.a0_14, den: V.age.denom }] },
     { id: "old", w: 0, label: "Aged 65 and over", comps: [{ label: "Aged 65 and over", num: V.age.a65p, den: V.age.denom }] },
     { id: "abroad", w: 0, label: "Born outside the UK", comps: [{ label: "Born outside the UK", num: minus(V.cob.denom, V.cob.uk), den: V.cob.denom }] },
@@ -78,11 +84,11 @@ export function compValue(f, idx) {
   for (const i of idx) { if (f.num[i] == null || f.den[i] == null) return null; a += f.num[i]; b += f.den[i]; }
   if (!b) return null;
   const r = a / b;
-  return { display: f.ratio ? r : 100 * r, z: (transform(f, r) - f.mu) / f.sd };
+  return { display: (f.mult ?? 100) * r, z: (transform(f, r) - f.mu) / f.sd };
 }
+// Components format like metrics (kind defaults to share = %)
 export function fmtComp(f, v) {
-  if (v == null) return "n/a";
-  return f.ratio ? `${Math.round(v).toLocaleString("en-GB")}` : `${v.toFixed(v < 10 ? 1 : 0)}%`;
+  return fmt({ kind: f.kind || "share", prefix: f.prefix, dp: f.dp }, v);
 }
 // Gap between two groups on one criterion, in SD units (RMS over components)
 export function critGap(c, a, b) {

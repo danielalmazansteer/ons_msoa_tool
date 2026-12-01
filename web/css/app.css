@@ -133,7 +133,7 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
 .dc-cat { margin: 2px 0 6px; }
 .dc-cat-label { font-size: 12px; color: var(--ink-2); line-height: 1.25; margin-bottom: 1px; }
 .dc-cat-label.strong { color: var(--ink); font-weight: 600; }
-.dc-series { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 6px;
+.dc-series { display: grid; grid-template-columns: 1fr 58px; align-items: center; gap: 6px;
   height: var(--dc-row, 14px); line-height: var(--dc-row, 14px); }
 .dc-series .v { font-size: 11px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
 .datacard.compact .dc-series .v { font-size: 10px; }
@@ -141,6 +141,19 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
 .dc-track { position: relative; background: var(--surface-2); border-radius: 2px; }
 .dc-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
 .dc-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); }
+.dc-note { margin: 0 0 4px; }
+/* Dense layout (many categories, e.g. 18 industries): one line per category */
+.dc-dense-head, .dc-drow { display: grid; grid-template-columns: 148px 1fr 40px; gap: 6px; align-items: center; }
+.dc-dense-head { margin-bottom: 2px; }
+.dc-dense-head span:last-child, .dc-drow .v { text-align: right; }
+.dc-drow { padding: 2px 0; border-bottom: 1px solid var(--grid); }
+.dc-drow:last-child { border-bottom: 0; }
+.dc-dlabel { font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-drow.strong .dc-dlabel { color: var(--ink); font-weight: 600; }
+.dc-drow .v { font-size: 11px; font-variant-numeric: tabular-nums; }
+.dc-dbars { position: relative; display: flex; flex-direction: column; gap: 1px; }
+.dc-dbar { position: relative; background: var(--surface-2); border-radius: 1px; }
+.datacard.dense { width: 360px; }
 .tick-key { display: inline-block; width: 3px; height: 12px; background: var(--ink); border-radius: 1px; }
 
 /* Legend card (bottom-left of the map) */
