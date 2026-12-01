@@ -1,0 +1,132 @@
+# MSOA Explorer
+
+An interactive map of Census 2021 data for the 7,264 MSOAs in England and Wales, inspired by ONS Census Maps. With it you can:
+
+- **Map:** colour MSOAs by one dataset: age, country of birth, economic activity, highest qualification, household deprivation, population density, rural/urban class or land use.
+- **Boundaries:** LAD boundaries show when zoomed out. Thin MSOA boundaries appear from zoom 9 upwards.
+- **Hover:** hovering an MSOA outlines it and shows a fixed-size card with bars for each category, plus a tick for the England and Wales (E&W) average.
+- **Select:** pick up to 5 neighbouring MSOAs and see them listed (code, House of Commons Library name, ONS name with LAD) with ✕ to remove. Combined statistics are calculated from summed counts.
+- **Similar area groups:** with 3–5 neighbouring MSOAs selected, find the 5 best non-overlapping groups of the same number of neighbouring MSOAs with the closest profile.
+- **Comparison report:** pick any number of metrics. For each one, the report shows the selection, each similar group and E&W, with:
+  - the combined value for each group,
+  - the individual member MSOAs,
+  - the E&W MSOA distribution as bands and a box plot.
+
+  You can download the report as CSV.
+
+## Structure
+
+```
+pipeline/   R data pipeline (run once)
+  00_setup.R            packages, sources, helpers
+  01_fetch_boundaries.R MSOA 2021 boundaries + RUC 2021, LAD 2023, MSOA->LAD lookup, HoC Library names
+  02_fetch_data.R       Census 2021 tables from Nomis + Land use in England 2022 (LSOA -> MSOA)
+  03_build.R            simplify (mapshaper), clip to coast, adjacency, write web/data/*
+  run_all.R
+web/        static site (no build step)
+  index.html, css/, js/, data/
+  config.example.js     defaults (no secrets)
+  config.js             your local settings, incl. OS API key (git-ignored)
+```
+
+## Rebuild the data
+
+1. **Install mapshaper (once).** From the project root, run:
+
+   ```powershell
+   cd pipeline; npm install; cd ..
+   ```
+
+   This installs the mapshaper command-line tool in `pipeline/node_modules`.
+
+2. **Run the pipeline:**
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Programs\R\R-4.5.2\bin\Rscript.exe" pipeline/run_all.R
+   ```
+
+Downloads are cached in `pipeline/raw/`. The pipeline checks its output in three ways:
+- there are 7,264 MSOAs,
+- every dataset's categories sum to its table total,
+- the E&W population is about 59.6m.
+
+## Run the tool
+
+Browsers block module scripts and `fetch` on `file://`, so opening `index.html` directly from disk shows only "Loading data…". Serve the `web/` folder over http instead.
+
+**From R (recommended).** This opens the browser automatically:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\R\R-4.5.2\bin\Rscript.exe" run_app.R
+```
+
+**From Node.** Use `npx.cmd` rather than `npx`, because PowerShell's execution policy can block `npx.ps1`:
+
+```powershell
+npx.cmd http-server web -p 8080 -c-1
+```
+
+Then open http://localhost:8080. Press Ctrl+C in that window to stop the server.
+
+## Share and host
+
+**Stage 1: GitHub Pages (testing and sharing with colleagues).** `.github/workflows/pages.yml` publishes the `web/` folder on every push to `main`. The public site always uses the OpenStreetMap basemap:
+- `web/config.js` is git-ignored, so the OS key is never committed.
+- The workflow refuses to deploy if any key appears in `web/`.
+
+One-off setup:
+1. Create an empty repository on GitHub.
+2. Push this project to it.
+3. In the repo, go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
+4. The site appears at `https://<user-or-org>.github.io/<repo>/`. Share that link.
+
+Notes:
+- **Commit `web/data/`.** The site needs those files. After re-running the pipeline, commit the updated files and push.
+- **Who can see it.** A public repo means a public site. On GitHub Enterprise Cloud, Pages from a private repo can be limited to members of your organisation; check whether your corporate GitHub offers this.
+
+**Stage 2: corporate hosting (e.g. Azure Static Web Apps) with the OS basemap.**
+- **Upload.** Upload the same `web/` folder, plus a `config.js` created at deploy time with `OS_API_KEY` (and `BASEMAP: "auto"`). Don't commit that file.
+- **Sign-in.** Put the site behind company (Entra ID) sign-in.
+- **Key restrictions.** The key is still visible to signed-in users in their browser. Use a key dedicated to this tool, set usage alerts in the OS Data Hub, and restrict it by domain if the Data Hub offers that.
+- **Hiding the key completely.** This needs a small server-side proxy (e.g. an Azure Function) that adds the key to tile requests.
+
+## Basemap and OS API key
+
+- **Choosing the basemap.** `BASEMAP` in `config.js`:
+  - `"auto"` (default) uses OS when a key is set, otherwise OpenStreetMap.
+  - `"osm"` always uses OpenStreetMap. Use this to preview locally exactly what the public site shows.
+
+- **Setting the key.** Save your OS NGD API – Tiles key in `~/.Renviron` as `ONS_NGD_TILES_MSOA_API_KEY=...`, then run `Rscript pipeline/write_config.R`. This writes the git-ignored `web/config.js`. Re-run it whenever you rotate the key. Never commit or share the key.
+- **Style.** The tool uses the NGD **Light** style (`light-3857`). To use another style (`3857` Outdoor, `blackwhite-3857`, `road-3857`), change `OS_STYLE_URL` in `config.example.js`.
+- **Tile source rewrite.** The NGD style's tile source points at an OGC tile-set description, which MapLibre can't read. The app rewrites it to a `{z}/{y}/{x}` tile template when it loads.
+- **Without a key.** The tool uses a key-free OpenStreetMap basemap (OpenFreeMap).
+- **If the OS style fails to load.** This happens with an invalid key, or a plan without NGD access. The tool switches to the fallback basemap and shows a message.
+- **The key is visible.** A key used in a browser can be seen by anyone using the page, so don't put it on a public site. Domain restrictions, where available, only stop casual reuse.
+
+## Similarity method
+
+- **Features.** Each feature is a ratio of summed counts, standardised as a z-score across all MSOAs:
+  - log population density
+  - share of residents in urban areas (RUC 2021)
+  - % aged 0–14
+  - % aged 65+
+  - % born outside the UK
+  - % in employment
+  - % Level 4+ qualifications
+  - % of households deprived in 2+ dimensions
+  - % developed land, % agricultural land and % forest/open land/water (England only)
+- **Weights.** Each feature can be set to Off, Low, Medium or High under "Similarity criteria".
+- **Group profile.** A group's profile comes from its summed counts, not from averaging member percentages.
+- **Search.** Every eligible MSOA is used as a seed. Each seed grows one neighbour at a time, always adding the neighbour that brings the group's combined profile closest to the selection's. A small penalty discourages straggly shapes.
+- **Results.** Groups are ranked by weighted profile distance plus that shape penalty. The best 5 groups that don't overlap are returned.
+- **Excluded areas.** The selected MSOAs and their direct neighbours are never included in results. Two optional filters are available: exclude the same LAD, and require a similar total population (±25%).
+- **Land use and Wales.** Land use covers England only. While a land-use feature is on, Welsh areas are left out of results. If the selection includes Welsh areas, land-use features are skipped.
+- **Check the results.** Review the suggested groups for sense before using them in analysis.
+
+## Sources and licences
+
+- **ONS Open Geography Portal:** MSOA (Dec 2021) BFE boundaries with RUC 2021; LAD (Dec 2023) BGC; MSOA21→LAD23 lookup. Open Government Licence (OGL) v3. Contains OS data © Crown copyright and database right.
+- **Census 2021 via Nomis:** tables TS007A, TS004, TS066, TS067, TS011 and TS006. OGL v3.
+- **DLUHC, Land use in England 2022:** Table P405b (hectares by LSOA 2021). OGL v3. England only.
+- **House of Commons Library MSOA Names (v2):** Open Parliament Licence.
+- **Basemap:** OS NGD API – Tiles (© Crown copyright), or OpenFreeMap / © OpenStreetMap contributors.

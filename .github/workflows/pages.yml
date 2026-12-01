@@ -1,0 +1,51 @@
+# Publishes the web/ folder to GitHub Pages on every push to main.
+# One-off setup in the repo: Settings > Pages > Build and deployment > Source = "GitHub Actions".
+# The public site uses the key-free OpenStreetMap basemap: web/config.js (which holds the
+# OS key locally) is git-ignored, and the guard step below fails the deploy if a key
+# ever ends up in the published files.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard - no API key in published files
+        run: |
+          if [ -f web/config.js ]; then
+            echo "::error::web/config.js must not be committed (it holds the OS API key)"; exit 1
+          fi
+          if grep -rEn 'OS_API_KEY:[[:space:]]*"[^"]+"' web; then
+            echo "::error::A non-empty OS_API_KEY was found in web/ - remove it before publishing"; exit 1
+          fi
+
+      - name: Check data files are present
+        run: |
+          for f in metrics.json adjacency.json boundaries.topo.json; do
+            test -s "web/data/$f" || { echo "::error::web/data/$f missing - run the R pipeline and commit web/data"; exit 1; }
+          done
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

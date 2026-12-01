@@ -1,0 +1,6 @@
+web/config.js
+pipeline/raw/
+pipeline/intermediate/
+.Rhistory
+.RData
+pipeline/node_modules/
