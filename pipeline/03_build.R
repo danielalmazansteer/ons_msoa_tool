@@ -130,9 +130,11 @@ DATASETS <- list(
                    list(key = "RSN1", label = "Smaller rural: nearer to a major town or city"),
                    list(key = "RSF1", label = "Smaller rural: further from a major town or city"))),
   list(id = "land", label = "Land use", universe = "Total land area (hectares)", type = "share", coverage = "E",
-       source = "DLUHC Land use in England 2022, Table P405b", default = "other_developed",
-       cats = list(list(key = "residential", label = "Residential buildings"), list(key = "gardens", label = "Residential gardens"),
-                   list(key = "other_developed", label = "Other developed land"), list(key = "agriculture", label = "Agriculture"),
+       source = "DLUHC Land use in England 2022, Table P405b", default = "residential",
+       cats = list(list(key = "residential", label = "Residential (homes and gardens)"),
+                   list(key = "industry_commerce", label = "Commercial and industrial"),
+                   list(key = "other_developed", label = "Other developed (roads, community, utilities)"),
+                   list(key = "agriculture", label = "Agriculture"),
                    list(key = "forest_open_water", label = "Forest, open land and water"),
                    list(key = "other_open", label = "Outdoor recreation, undeveloped and vacant")))
 )
@@ -141,7 +143,7 @@ vals_out <- list()
 for (d in DATASETS) {
   keys <- c("denom", vapply(d$cats, `[[`, "", "key"))
   if (d$id %in% c("age", "cob", "eco", "qual", "dep")) vals_out[[d$id]] <- dataset_values(d$id, keys)
-  if (d$id == "land") vals_out$land <- dataset_values("land", keys, digits = 1)
+  if (d$id == "land") vals_out$land <- dataset_values("land", c(keys, "x_gardens"), digits = 1)
 }
 pop <- dens$pop[match(ms$code, dens$code)]
 vals_out$density <- list(num = pop, den = round(dens$area_km2[match(ms$code, dens$code)], 4))

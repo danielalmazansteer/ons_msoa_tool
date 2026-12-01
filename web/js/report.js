@@ -1,22 +1,107 @@
 import { D, allMetrics, metricsOf, msoaValue, groupValue, ewStats, fmt, displayName, coverageNote } from "./data.js";
+import { compValue, fmtComp, critGap, weightLabel, groupTitle } from "./similarity.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const DEFAULT_METRICS = ["density", "ruc.UN1", "age.a65p", "cob.uk", "eco.employed", "qual.l4p", "dep.d0", "land.other_developed"];
+const DEFAULT_METRICS = ["land.residential", "land.industry_commerce", "ruc.UN1", "density", "age.a65p", "cob.uk",
+  "eco.employed", "qual.l4p", "dep.d0"];
 
 let chosen = new Set(DEFAULT_METRICS);
-let groups = [];          // [{name, colour, members, isSel}]
+let groups = [];          // [{name, colour, members, isSel, d, pop}]
+let sim = null;           // similarity result (criteria used, options), or null
 let lastRows = [];
+let tab = "areas";
 
-export function openReport(g) {
+export function openReport(g, simResult) {
   groups = g;
-  renderPicker();
-  renderCharts();
+  sim = simResult;
   document.getElementById("report").hidden = false;
+  renderPicker();
+  showTab(tab);
   document.getElementById("report-close").focus();
 }
-export function closeReport() { document.getElementById("report").hidden = true; }
+export function closeReport() { document.getElementById("report").hidden = true; hideTip(); }
 export function isOpen() { return !document.getElementById("report").hidden; }
-export function rerender() { if (isOpen()) renderCharts(); }
+export function rerender() { if (isOpen()) { renderAreas(); renderCharts(); } }
+
+export function showTab(t) {
+  tab = t;
+  document.getElementById("section-areas").hidden = t !== "areas";
+  document.getElementById("section-metrics").hidden = t !== "metrics";
+  document.getElementById("tab-areas").setAttribute("aria-selected", String(t === "areas"));
+  document.getElementById("tab-metrics").setAttribute("aria-selected", String(t === "metrics"));
+  // Render after the section is visible so widths can be measured
+  if (t === "areas") renderAreas(); else renderCharts();
+}
+
+// ---- Section 1: areas and similarity ------------------------------------------------------
+const gapLabel = (g) => g == null ? "n/a" : g < 0.25 ? "very close" : g < 0.5 ? "close" : g < 1 ? "moderate gap" : "large gap";
+const popOf = (idx) => idx.reduce((a, i) => a + (D.values.density.num[i] || 0), 0);
+
+function msoaTable(idx) {
+  return `<table class="tbl"><thead><tr><th>MSOA</th><th>Name</th><th>Local authority</th><th class="num">Residents</th></tr></thead><tbody>
+    ${idx.map((i) => `<tr><td>${esc(D.msoa.code[i])}</td><td>${esc(displayName(i))}<div class="muted">${esc(D.msoa.ons[i])}</div></td>
+      <td>${esc(D.msoa.ladnm[i])}</td><td class="num">${Math.round(D.values.density.num[i]).toLocaleString("en-GB")}</td></tr>`).join("")}
+    </tbody></table>`;
+}
+
+function renderAreas() {
+  const host = document.getElementById("areas-main");
+  if (!host || document.getElementById("section-areas").hidden) return;
+  const selG = groups.find((g) => g.isSel);
+  const others = groups.filter((g) => !g.isSel);
+  const badge = (g) => g.isSel ? `<span class="badge sel">S</span>` : `<span class="badge" style="background:${g.colour}">${g.name.replace(/\D/g, "")}</span>`;
+
+  let intro;
+  if (!sim || !others.length) {
+    intro = `<p>No similar groups yet. Select 3 to 5 neighbouring MSOAs and use <b>Find similar groups</b> in the side panel to add comparison groups to this report.</p>`;
+  } else {
+    const crit = sim.active.map((c) => `<li><b>${esc(c.label)}</b> (${weightLabel(c.w).toLowerCase()} weight)${c.help ? ": " + esc(c.help) : ""}</li>`).join("");
+    const opts = [sim.options.sameLad ? "groups in the same local authority as your selection were excluded" : "",
+      sim.options.popOpt ? "groups had to be within ±25% of your selection's population" : ""].filter(Boolean);
+    intro = `<p><b>How the comparison groups were chosen.</b> Your ${sim.k} MSOAs were combined into one profile by adding up their residents and land, then compared on these criteria:</p>
+      <ul>${crit}</ul>
+      <p>Each criterion is measured relative to all MSOAs (in standard deviations, so different criteria are comparable). Starting from every eligible MSOA, the tool grew groups of ${sim.k} neighbouring MSOAs, at each step adding the neighbour that kept the group's combined profile closest to yours, with a small penalty for straggly shapes. Groups were ranked by <b>distance</b>, the weighted average gap across the criteria (0 = identical; below about 0.3 is a close match). The 5 best groups that don't overlap each other or touch your selection are shown${opts.length ? "; " + opts.join(" and ") : ""}. ${sim.candidates.toLocaleString("en-GB")} candidate groups were compared.</p>
+      ${sim.notes.length ? `<p class="warn">${sim.notes.map(esc).join(" ")}</p>` : ""}`;
+  }
+
+  const critTable = (g) => {
+    if (!sim) return "";
+    const rows = sim.active.flatMap((c) => {
+      const gap = critGap(c, selG.members, g.members);
+      return c.comps.map((f, k) => {
+        const a = compValue(f, selG.members), b = compValue(f, g.members);
+        return `<tr><td>${esc(f.label)}${f.ratio ? " <span class='muted'>(per km²)</span>" : ""}</td>
+          <td class="num">${fmtComp(f, a?.display)}</td><td class="num">${fmtComp(f, b?.display)}</td>
+          ${k === 0 ? `<td rowspan="${c.comps.length}"><span class="gap-pill">${gap == null ? "n/a" : gap.toFixed(2)} · ${gapLabel(gap)}</span></td>` : ""}</tr>`;
+      });
+    }).join("");
+    return `<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Your selection</th><th class="num">${esc(g.name)}</th><th>Gap (SD)</th></tr></thead><tbody>${rows}</tbody></table>`;
+  };
+
+  // The selection's own profile on the criteria (vs E&W), so its card has the same four
+  // parts as the group cards and the MSOA lists line up.
+  const ewComp = (f) => {
+    let a = 0, b = 0;
+    for (let i = 0; i < D.n; i++) if (f.num[i] != null && f.den[i] != null) { a += f.num[i]; b += f.den[i]; }
+    return b ? (f.ratio ? a / b : 100 * a / b) : null;
+  };
+  const selProfile = !sim ? "<div></div>" : `<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Your selection</th><th class="num">${sim.active.some((c) => c.coverage === "E") ? "E&amp;W / England" : "E&amp;W"}</th></tr></thead><tbody>
+    ${sim.active.flatMap((c) => c.comps.map((f) => `<tr><td>${esc(f.label)}${f.ratio ? " <span class='muted'>(per km²)</span>" : ""}</td>
+      <td class="num">${fmtComp(f, compValue(f, selG.members)?.display)}</td><td class="num">${fmtComp(f, ewComp(f))}</td></tr>`)).join("")}
+    </tbody></table>`;
+
+  host.innerHTML = `<div class="areas-intro">${intro}</div>
+    <div class="group-cards">
+      <div class="group-card"><h4>${badge(selG)} Your selection</h4>
+        <div class="meta">${esc(groupTitle(selG.members))} · ${selG.members.length} MSOAs · ${Math.round(popOf(selG.members)).toLocaleString("en-GB")} residents</div>
+        ${selProfile}
+        ${msoaTable(selG.members)}</div>
+      ${others.map((g, k) => `<div class="group-card"><h4>${badge(g)} ${esc(g.name)}: ${esc(groupTitle(g.members))}</h4>
+        <div class="meta">Rank ${k + 1} · distance ${g.d.toFixed(2)} (${gapLabel(g.d)}) · ${Math.round(g.pop).toLocaleString("en-GB")} residents</div>
+        ${critTable(g)}
+        ${msoaTable(g.members)}</div>`).join("")}
+    </div>`;
+}
 
 function renderPicker() {
   const box = document.getElementById("metric-picker");
@@ -35,17 +120,28 @@ function renderLegend() {
     ${groups.map((g) => `<span class="k"><span class="badge ${g.isSel ? "sel" : ""}" style="${g.isSel ? "" : `background:${g.colour}`}">${g.isSel ? "S" : g.name.replace(/\D/g, "")}</span>${esc(g.name)}</span>`).join("")}
     <span class="k"><svg width="16" height="12"><circle cx="8" cy="6" r="5" fill="#888"/></svg>Group value (combined counts)</span>
     <span class="k"><svg width="16" height="12"><circle cx="8" cy="6" r="3.5" fill="none" stroke="#888" stroke-width="1.5"/></svg>Individual MSOAs</span>
-    <span class="k"><svg width="22" height="12"><rect x="0" y="1" width="22" height="10" fill="var(--band-outer)"/><rect x="6" y="1" width="10" height="10" fill="var(--band-inner)"/></svg>E&amp;W MSOAs: middle 80% / middle 50%</span>
-    <span class="k"><svg width="6" height="14"><line x1="3" y1="0" x2="3" y2="14" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 2"/></svg>E&amp;W value</span>`;
+    <span class="k"><svg width="22" height="12"><rect x="0" y="1" width="22" height="10" fill="var(--band-outer)"/><rect x="6" y="1" width="10" height="10" fill="var(--band-inner)"/></svg>All MSOAs: middle 80% / middle 50%</span>
+    <span class="k"><svg width="12" height="14"><line x1="6" y1="0" x2="6" y2="14" stroke="var(--ink)" stroke-width="2"/></svg>Median MSOA (every MSOA counts equally)</span>
+    <span class="k"><svg width="6" height="14"><line x1="3" y1="0" x2="3" y2="14" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 2"/></svg>E&amp;W overall (all residents / households / land added up)</span>`;
+}
+
+// Chart width depends only on the report's width (not on which metrics are shown, or
+// whether a scrollbar is present: .report-main reserves the scrollbar gutter).
+function chartWidth() {
+  const main = document.getElementById("metrics-main");
+  const cs = getComputedStyle(main);
+  const w = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  return Math.max(480, Math.floor(w));
 }
 
 function renderCharts() {
+  if (document.getElementById("section-metrics").hidden) return;
   renderLegend();
   const host = document.getElementById("report-charts");
   const metrics = allMetrics().filter((m) => chosen.has(m.id));
   lastRows = [];
   if (!metrics.length) { host.innerHTML = `<p class="empty">Pick one or more metrics on the left.</p>`; return; }
-  const width = Math.max(420, host.clientWidth || 800);
+  const width = chartWidth();
   host.innerHTML = metrics.map((m) => chartHTML(m, width)).join("");
   host.querySelectorAll("[data-tip]").forEach((el) => {
     el.addEventListener("mousemove", (e) => showTip(e, el.dataset.tip));
@@ -72,7 +168,7 @@ function chartHTML(m, W) {
   }));
 
   // Scale
-  const L = 170, R = 80, rowH = 28, top = 18;
+  const L = 190, R = 70, rowH = 28, top = 18;
   const plotW = W - L - R;
   const vals = [ew.p10, ew.p90, ew.value, ...rows.flatMap((r) => [r.value, ...r.members.map((x) => x.v)])].filter((v) => v != null);
   let sx, ticks;
@@ -93,7 +189,7 @@ function chartHTML(m, W) {
   const H = top + rowH * (rows.length + 1) + 22;
   const y = (k) => top + rowH * k + rowH / 2;
   const totalRows = rows.length + 1;
-  let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(m.label)} by group">`;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.label)} by group">`;
   // E&W bands across all rows
   s += `<rect x="${sx(ew.p10)}" y="${top}" width="${Math.max(1, sx(ew.p90) - sx(ew.p10))}" height="${rowH * totalRows}" fill="var(--band-outer)"/>`;
   s += `<rect x="${sx(ew.p25)}" y="${top}" width="${Math.max(1, sx(ew.p75) - sx(ew.p25))}" height="${rowH * totalRows}" fill="var(--band-inner)" opacity=".6"/>`;
@@ -104,7 +200,7 @@ function chartHTML(m, W) {
   });
   // E&W line
   s += `<line x1="${sx(ew.value)}" x2="${sx(ew.value)}" y1="${top - 6}" y2="${top + rowH * totalRows}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
-  s += `<text x="${sx(ew.value)}" y="${top - 8}" font-size="11" fill="var(--ink-2)" text-anchor="middle">${ds.coverage === "E" ? "England" : "E&amp;W"} ${fmt(m, ew.value)}</text>`;
+  s += `<text x="${sx(ew.value)}" y="${top - 8}" font-size="11" fill="var(--ink-2)" text-anchor="middle">${ds.coverage === "E" ? "England" : "E&amp;W"} overall ${fmt(m, ew.value)}</text>`;
 
   rows.forEach((r, k) => {
     const yy = y(k);
@@ -129,7 +225,7 @@ function chartHTML(m, W) {
   });
   // E&W distribution row: box and whisker of all MSOAs
   const ye = y(rows.length);
-  s += `<text x="${L - 10}" y="${ye + 4}" font-size="12" fill="var(--ink-2)" text-anchor="end">${ds.coverage === "E" ? "England" : "England and Wales"} MSOAs</text>`;
+  s += `<text x="${L - 10}" y="${ye + 4}" font-size="12" fill="var(--ink-2)" text-anchor="end">All ${ds.coverage === "E" ? "England" : "E&amp;W"} MSOAs (median ${fmt(m, ew.p50)})</text>`;
   s += `<line x1="${sx(ew.p10)}" x2="${sx(ew.p90)}" y1="${ye}" y2="${ye}" stroke="var(--ink-2)" stroke-width="1.5"/>`;
   s += `<rect x="${sx(ew.p25)}" y="${ye - 7}" width="${Math.max(1, sx(ew.p75) - sx(ew.p25))}" height="14" fill="var(--surface)" stroke="var(--ink-2)" stroke-width="1.5" rx="2"
     data-tip="All ${ew.count.toLocaleString("en-GB")} MSOAs<br>10th pct ${fmt(m, ew.p10)} · 25th ${fmt(m, ew.p25)}<br>median ${fmt(m, ew.p50)} · 75th ${fmt(m, ew.p75)} · 90th ${fmt(m, ew.p90)}"/>`;
@@ -153,6 +249,9 @@ function showTip(e, html) {
 function hideTip() { tip().hidden = true; }
 
 export function downloadCSV() {
+  // Build the rows even if the metric charts haven't been shown yet
+  lastRows = [];
+  allMetrics().filter((m) => chosen.has(m.id)).forEach((m) => chartHTML(m, 800));
   if (!lastRows.length) return;
   const cols = ["dataset", "metric", "unit", "group", "msoas", "value", "min", "max", "members", "ew", "ew_p25", "ew_p50", "ew_p75"];
   const head = ["Dataset", "Metric", "Unit", "Group", "MSOA codes", "Group value (combined)", "Min MSOA", "Max MSOA", "MSOA values", "E&W value", "E&W MSOA 25th pct", "E&W MSOA median", "E&W MSOA 75th pct"];

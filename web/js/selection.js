@@ -1,5 +1,4 @@
 import { D, isNeighbour, isContiguous, displayName, groupBBox } from "./data.js";
-import { datasetBarsHTML } from "./hovercard.js";
 
 const CFG = window.MSOA_CONFIG;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -47,13 +46,4 @@ export function renderSelection(state, { onRemove, onZoom }) {
   const ok = contiguous();
   warn.hidden = ok;
   if (!ok) warn.textContent = "These areas no longer form one connected group. Add a linking area or remove one to find similar groups.";
-
-  const stats = document.getElementById("sel-stats");
-  if (!n) { stats.innerHTML = ""; return; }
-  const ds = state.ds;
-  const welsh = ds.coverage === "E" && sel.idx.some((i) => D.msoa.code[i].startsWith("W"));
-  stats.innerHTML = `<h4>${n > 1 ? "Combined" : "Selected area"}: ${esc(ds.label)}</h4>
-    ${welsh ? `<p class="small muted">Land use covers England only; Welsh areas are left out of this total.</p>` : ""}
-    ${datasetBarsHTML(ds, sel.idx, state.metric.key)}
-    <p class="small muted"><span class="tick-key"></span> England and Wales average</p>`;
 }

@@ -17,7 +17,8 @@ collapse_table <- function(d, dataset, map) {
 }
 check_sums <- function(v, ds) {
   chk <- v |> filter(dataset == ds) |> group_by(code) |>
-    summarise(tot = sum(value[key == "denom"]), parts = sum(value[key != "denom"]))
+    summarise(tot = sum(value[key == "denom"]),
+              parts = sum(value[key != "denom" & !startsWith(key, "x_")]))
   bad <- sum(abs(chk$tot - chk$parts) > 0.5)
   msg(ds, ": categories sum to total for", nrow(chk) - bad, "of", nrow(chk), "MSOAs")
   if (bad > 0) warning(ds, ": ", bad, " MSOAs where categories don't sum to the total")
@@ -81,10 +82,12 @@ lu_raw <- as.data.frame(readRDS(lu_rds))
 # Header check: column positions verified against Table P405b layout (2022 release)
 hdr <- lu_raw[6, ]
 stopifnot(hdr[[3]] == "MSOA code", hdr[[20]] == "Total", hdr[[19]] == "Residential",
-          hdr[[49]] == "Total", lu_raw[4, 49] == "Grand Total")
-num <- function(i) as.numeric(lu_raw[[i]])
+          hdr[[49]] == "Total", lu_raw[4, 49] == "Grand Total",
+          lu_raw[5, 14] == "Industry and commerce", hdr[[14]] == "Total")
+num <- function(i) suppressWarnings(as.numeric(lu_raw[[i]]))
 lu <- data.frame(lsoa = lu_raw[[1]], code = lu_raw[[3]],
                  residential = num(20),   # residential buildings incl. communal
+                 industry_commerce = num(14),  # industry, offices, retail, storage & warehousing
                  developed   = num(31),   # all developed use
                  agriculture = num(35),
                  forest_open_water = num(40),
@@ -98,14 +101,19 @@ lu <- data.frame(lsoa = lu_raw[[1]], code = lu_raw[[3]],
 stopifnot(nrow(lu) == 33755)
 lu_msoa <- lu |> select(-lsoa) |> group_by(code) |>
   summarise(across(everything(), \(x) sum(x, na.rm = TRUE)), .groups = "drop")
+# Categories shown in the tool. Residential includes gardens (which DLUHC classes as
+# non-developed); x_gardens is kept as an extra column so "developed land" can still be
+# calculated on the official definition. Keys starting "x_" are not categories.
 vals$land <- lu_msoa |>
   transmute(code, denom = total,
-            residential,
-            gardens,
-            other_developed = developed - residential,
+            # other_developed first: it must use residential buildings only (before gardens are added)
+            other_developed = developed - residential - industry_commerce,
+            residential = residential + gardens,
+            industry_commerce,
             agriculture,
             forest_open_water,
-            other_open = outdoor_rec + undeveloped + vacant) |>
+            other_open = outdoor_rec + undeveloped + vacant,
+            x_gardens = gardens) |>
   pivot_longer(-code, names_to = "key") |> mutate(dataset = "land")
 msg("Land use MSOAs (England):", nrow(lu_msoa))
 

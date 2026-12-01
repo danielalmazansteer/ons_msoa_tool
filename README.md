@@ -105,20 +105,22 @@ Notes:
 
 ## Similarity method
 
-- **Features.** Each feature is a ratio of summed counts, standardised as a z-score across all MSOAs:
-  - log population density
-  - share of residents in urban areas (RUC 2021)
-  - % aged 0–14
-  - % aged 65+
-  - % born outside the UK
-  - % in employment
-  - % Level 4+ qualifications
-  - % of households deprived in 2+ dimensions
-  - % developed land, % agricultural land and % forest/open land/water (England only)
-- **Weights.** Each feature can be set to Off, Low, Medium or High under "Similarity criteria".
+- **Main criteria (on by default).**
+  - **Developed land.** Share of land in developed use, on the DLUHC definition, which counts gardens as non-developed. High weight. England only.
+  - **Residential land.** Homes plus their gardens. Medium weight. England only.
+  - **Commercial and industrial land.** Offices, retail, industry, and storage and warehousing. Medium weight. England only.
+  - **Settlement type.** The share of residents in urban areas and the share in smaller rural areas (RUC 2021). Larger rural is the remainder. High weight.
+  - **Distance from a major town or city.** The share of residents in "further" areas (RUC 2021). Medium weight.
+- **Mixed rural/urban classes.** Because both RUC criteria use residents' shares, a selection that spans several classes is matched to groups with a similar mix.
+- **Other criteria (off by default).** Population density (log), % aged 0–14, % aged 65+, % born outside the UK, % in employment, % Level 4+ qualifications, % of households deprived in 2+ dimensions, % agricultural land, and % forest/open land/water.
+- **Scoring.** Each criterion is a ratio of summed counts, standardised as a z-score across all MSOAs. A criterion with two parts (settlement type) shares its weight between them.
+- **Weights.** Each criterion can be set to Off, Low, Medium or High under "Similarity criteria".
 - **Group profile.** A group's profile comes from its summed counts, not from averaging member percentages.
 - **Search.** Every eligible MSOA is used as a seed. Each seed grows one neighbour at a time, always adding the neighbour that brings the group's combined profile closest to the selection's. A small penalty discourages straggly shapes.
 - **Results.** Groups are ranked by weighted profile distance plus that shape penalty. The best 5 groups that don't overlap are returned.
+  - **Distance** is the weighted average gap in standard deviations. 0 means an identical profile; below about 0.3 is a close match.
+  - **Why 5:** they give a range of comparators while keeping the map, data card and report readable. Matches further down are progressively less similar. The number is set by `N_SIMILAR_GROUPS` in `config.example.js`.
+- **Report reference lines.** The report's dashed line is the E&W overall value: all residents, households or land added up, then divided. The line in the box is the median MSOA, where every MSOA counts equally. They differ because MSOAs vary in size and the distributions are skewed.
 - **Excluded areas.** The selected MSOAs and their direct neighbours are never included in results. Two optional filters are available: exclude the same LAD, and require a similar total population (±25%).
 - **Land use and Wales.** Land use covers England only. While a land-use feature is on, Welsh areas are left out of results. If the selection includes Welsh areas, land-use features are skipped.
 - **Check the results.** Review the suggested groups for sense before using them in analysis.

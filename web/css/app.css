@@ -113,20 +113,59 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
 .bar-tick { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: var(--ink); border-radius: 1px; }
 .big-number { font-size: 26px; font-weight: 700; margin: 6px 0 2px; }
 
-/* Hover card: fixed size */
-.hovercard { position: fixed; z-index: 20; width: 300px; height: 250px; overflow: hidden; pointer-events: none;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 10px 12px;
-  display: flex; flex-direction: column; }
-.hc-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hc-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hc-ds { font-size: 12px; color: var(--ink-2); margin: 6px 0 2px; font-weight: 600; }
-.hc-body { flex: 1; overflow: hidden; }
-.hc-foot { font-size: 11px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+/* Cards floating on the map */
+.map-card { position: absolute; z-index: 4; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: var(--shadow); }
+
+/* Data card: fixed position (top-left of the map). No scrolling: it grows to fit its
+   content, and rows get more compact as series are added (see datacard.js). */
+.datacard { top: 12px; left: 12px; width: 340px; min-height: 260px; max-height: calc(100% - 24px); overflow: hidden;
+  padding: 10px 12px; display: flex; flex-direction: column; }
+.dc-title { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
+.dc-ds { font-size: 12px; color: var(--ink-2); margin: 6px 0 4px; font-weight: 600; }
+.dc-keys { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--ink-2); margin-bottom: 4px; }
+.dc-keys .k { display: inline-flex; align-items: center; gap: 4px; }
+.dc-keys .sw { width: 10px; height: 10px; border-radius: 2px; }
+.dc-body { flex: 1; overflow: hidden; }
+.dc-foot { font-size: 11px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--grid); }
+.dc-empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+.dc-cat { margin: 2px 0 6px; }
+.dc-cat-label { font-size: 12px; color: var(--ink-2); line-height: 1.25; margin-bottom: 1px; }
+.dc-cat-label.strong { color: var(--ink); font-weight: 600; }
+.dc-series { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 6px;
+  height: var(--dc-row, 14px); line-height: var(--dc-row, 14px); }
+.dc-series .v { font-size: 11px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.datacard.compact .dc-series .v { font-size: 10px; }
+.datacard.compact .dc-cat { margin-bottom: 4px; }
+.dc-track { position: relative; background: var(--surface-2); border-radius: 2px; }
+.dc-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+.dc-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); }
 .tick-key { display: inline-block; width: 3px; height: 12px; background: var(--ink); border-radius: 1px; }
+
+/* Legend card (bottom-left of the map) */
+.legendcard { right: 52px; top: 12px; width: 250px; padding: 0; max-height: calc(100% - 60px); overflow-y: auto; }
+.legend-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; background: none; border: 0;
+  color: var(--ink); font: inherit; font-weight: 700; font-size: 13px; padding: 8px 12px; cursor: pointer; text-align: left; }
+.legend-head .chev { transition: transform .15s; color: var(--muted); }
+.legendcard.collapsed .chev { transform: rotate(-90deg); }
+.legendcard.collapsed #legend-content { display: none; }
+#legend-content { padding: 0 12px 10px; }
 
 /* Similarity */
 #sim-settings { margin: 6px 0; }
-#sim-settings summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+#sim-settings summary, #sim-other-wrap summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+#sim-settings .intro { color: var(--ink-2); margin: 6px 0 4px; }
+#sim-other-wrap { margin: 6px 0 2px; padding-top: 4px; border-top: 1px solid var(--grid); }
+#sim-other-wrap summary { font-size: 12px; }
+.sim-method { margin: 8px 0; padding: 8px 10px; background: var(--surface-2); border-radius: 6px; color: var(--ink-2); line-height: 1.45; }
+.sim-method p { margin: 0 0 6px; }
+.sim-method p:last-child { margin-bottom: 0; }
+.sim-results li.pinned { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.zoom-btn { flex: none; border: 1px solid var(--axis); background: var(--surface); color: var(--ink-2); border-radius: 4px;
+  width: 26px; height: 26px; cursor: pointer; font-size: 14px; line-height: 1; }
+.zoom-btn:hover { color: var(--ink); background: var(--surface-2); }
+#report-btn { margin-top: 12px; }
 .feat-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; font-size: 12px; padding: 3px 0; border-top: 1px solid var(--grid); }
 .feat-row:first-child { border-top: 0; }
 .feat-row select { font-size: 12px; padding: 2px 4px; }
@@ -145,24 +184,47 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
 
 /* Report */
 .report { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 30; display: flex; }
-.report-inner { margin: 24px; flex: 1; background: var(--surface); border-radius: 10px; box-shadow: var(--shadow);
-  display: flex; flex-direction: column; min-height: 0; }
-.report-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.report-inner { margin: 12px; flex: 1; background: var(--surface); border-radius: 10px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.report-head { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .report-head h2 { font-size: 17px; margin: 0; }
+.tabs { display: flex; gap: 4px; flex: 1; }
+.tab { font: inherit; font-size: 13px; border: 1px solid transparent; background: none; color: var(--ink-2); padding: 6px 12px;
+  border-radius: 6px; cursor: pointer; }
+.tab:hover { background: var(--surface-2); }
+.tab[aria-selected="true"] { background: var(--surface-2); color: var(--ink); border-color: var(--axis); font-weight: 600; }
 .report-actions { display: flex; gap: 8px; }
 .report-body { display: flex; flex: 1; min-height: 0; }
-.report-picker { width: 260px; flex: none; overflow-y: auto; padding: 4px 16px 16px; border-right: 1px solid var(--border); }
+.report-picker { width: 280px; flex: none; overflow-y: auto; padding: 4px 14px 16px; border-right: 1px solid var(--border); }
 .report-picker label { display: flex; gap: 6px; font-size: 12px; padding: 2px 0; color: var(--ink-2); cursor: pointer; }
 .report-picker .coverage { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
-.report-main { flex: 1; overflow-y: auto; padding: 12px 20px 24px; min-width: 0; }
-.report-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--ink-2); margin-bottom: 8px; align-items: center; }
+/* scrollbar-gutter keeps the width constant whether or not a scrollbar is showing */
+.report-main { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 12px 16px 24px; min-width: 0; }
+.report-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2); margin: 0 -16px 8px; padding: 10px 16px; align-items: center;
+  position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--border); }
 .report-legend .k { display: inline-flex; align-items: center; gap: 6px; }
 .metric-block { margin: 6px 0 18px; }
-.metric-block h4 { margin: 0 0 2px; font-size: 14px; }
+.metric-block h4 { margin: 0 0 2px; font-size: 16px; }
 .metric-block .sub { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-.metric-block svg { display: block; width: 100%; overflow: visible; }
+.metric-block svg { display: block; overflow: visible; }
 .metric-block svg text { font-family: var(--font); }
 .empty { color: var(--muted); padding: 24px 0; }
+
+/* Report section 1: areas and similarity */
+.areas-intro { color: var(--ink-2); line-height: 1.5; font-size: 13px; }
+.areas-intro p { margin: 0 0 8px; }
+.group-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); column-gap: 12px; row-gap: 0; margin-top: 12px; }
+/* Each card spans 4 rows of the parent grid (title, meta, criteria, MSOAs) via subgrid,
+   so the MSOA lists line up across cards in the same row */
+.group-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--page);
+  display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; align-content: start; margin-bottom: 12px; }
+.group-card h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 14px; }
+.group-card .meta { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 8px; }
+.tbl th { text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--axis); padding: 3px 6px 3px 0; }
+.tbl td { border-bottom: 1px solid var(--grid); padding: 3px 6px 3px 0; vertical-align: top; }
+.tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.gap-pill { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
 
 .tooltip { position: fixed; z-index: 40; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
   box-shadow: var(--shadow); border-radius: 6px; padding: 6px 8px; font-size: 12px; max-width: 280px; }
@@ -173,8 +235,13 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
   .layout { flex-direction: column-reverse; height: auto; }
   .map-wrap { height: 60vh; flex: none; }
   .panel { width: 100%; border-right: 0; }
-  .hovercard { display: none !important; }
+  .datacard { width: auto; right: 12px; height: 220px; }
+  .legendcard { width: auto; left: 12px; right: 52px; top: auto; bottom: 28px; }
   .report-inner { margin: 0; border-radius: 0; }
   .report-body { flex-direction: column; }
   .report-picker { width: 100%; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--border); }
 }
+.sim-method details { margin-top: 6px; }
+.sim-method summary { cursor: pointer; color: var(--accent); }
+.sim-method details p { margin-top: 6px; }
+#metrics-main { padding-top: 0; }

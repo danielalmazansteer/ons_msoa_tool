@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MSOA Explorer</title>
+  <script>
+    // Apply the saved theme before first paint (falls back to the system setting)
+    try { const t = localStorage.getItem("msoa-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="css/app.css">
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -22,18 +26,11 @@
         <select id="cat-select"></select>
       </label>
     </div>
-    <button id="report-btn" class="btn primary" disabled title="Select an area first">Comparison report</button>
+    <button id="theme-btn" class="btn ghost" type="button" aria-label="Switch to dark mode">◐ <span id="theme-label">Dark</span></button>
   </header>
 
   <main class="layout">
     <aside class="panel" id="panel">
-      <section class="card" id="legend-card">
-        <h2 id="legend-title">Legend</h2>
-        <p class="muted small" id="legend-sub"></p>
-        <div id="legend"></div>
-        <p class="muted small" id="legend-note"></p>
-      </section>
-
       <section class="card" id="sel-card">
         <div class="card-head">
           <h2>Selected areas <span class="count" id="sel-count">0 / 5</span></h2>
@@ -42,7 +39,6 @@
         <p class="muted small" id="sel-help">Click MSOAs on the map to select up to 5 neighbouring areas.</p>
         <ul id="sel-list" class="sel-list"></ul>
         <p class="warn small" id="sel-warn" hidden></p>
-        <div id="sel-stats"></div>
       </section>
 
       <section class="card" id="sim-card">
@@ -50,15 +46,23 @@
         <p class="muted small" id="sim-help">Select 3 to 5 neighbouring MSOAs to find other groups of the same size with a similar profile.</p>
         <details id="sim-settings">
           <summary>Similarity criteria</summary>
+          <p class="small intro">Choose the criteria the tool uses to find groups of areas similar to your selection, and how much each one counts. Hover over a criterion for details.</p>
           <div id="sim-features"></div>
-          <div class="sim-options">
-            <label><input type="checkbox" id="opt-same-lad"> Exclude groups in the same local authority</label>
-            <label><input type="checkbox" id="opt-pop"> Similar total population (±25%)</label>
-          </div>
+          <details id="sim-other-wrap">
+            <summary>Other criteria <span class="muted">(off by default)</span></summary>
+            <div id="sim-other"></div>
+          </details>
         </details>
+        <div class="sim-options">
+          <label><input type="checkbox" id="opt-same-lad"> Exclude groups in the same local authority</label>
+          <label><input type="checkbox" id="opt-pop"> Similar total population (±25%)</label>
+        </div>
         <button class="btn primary block" id="sim-run" disabled>Find similar groups</button>
         <p class="muted small" id="sim-status"></p>
+        <div id="sim-method" class="sim-method small" hidden></div>
+        <p class="muted small" id="sim-pin-help" hidden>Click a group to add it to the data card on the map; click again to remove it.</p>
         <ol id="sim-results" class="sim-results"></ol>
+        <button id="report-btn" class="btn primary block" disabled title="Select an area first">Comparison report</button>
       </section>
 
       <footer class="attrib small muted" id="attrib"></footer>
@@ -66,36 +70,57 @@
 
     <div class="map-wrap">
       <div id="map"></div>
+
+      <!-- Data card: fixed position and size -->
+      <div id="datacard" class="map-card datacard" hidden>
+        <div class="dc-title" id="dc-title"></div>
+        <div class="dc-sub" id="dc-sub"></div>
+        <div class="dc-ds" id="dc-ds"></div>
+        <div class="dc-keys" id="dc-keys"></div>
+        <div class="dc-body" id="dc-body"></div>
+        <div class="dc-foot"><span class="tick-key"></span> <span id="dc-avg">England and Wales average</span></div>
+      </div>
+
+      <!-- Legend -->
+      <div id="legend-card" class="map-card legendcard">
+        <button class="legend-head" id="legend-toggle" aria-expanded="true">
+          <span id="legend-title">Legend</span><span class="chev" aria-hidden="true">▾</span>
+        </button>
+        <div id="legend-content">
+          <p class="muted small" id="legend-sub"></p>
+          <div id="legend"></div>
+          <p class="muted small" id="legend-note"></p>
+        </div>
+      </div>
+
       <div id="loading" class="loading">Loading data…</div>
       <div id="toast" class="toast" role="status" hidden></div>
     </div>
   </main>
-
-  <!-- Floating hover card (fixed size) -->
-  <div id="hovercard" class="hovercard" hidden>
-    <div class="hc-title" id="hc-title"></div>
-    <div class="hc-sub" id="hc-sub"></div>
-    <div class="hc-ds" id="hc-ds"></div>
-    <div class="hc-body" id="hc-body"></div>
-    <div class="hc-foot"><span class="tick-key"></span> England and Wales average</div>
-  </div>
 
   <!-- Comparison report -->
   <div id="report" class="report" hidden>
     <div class="report-inner" role="dialog" aria-modal="true" aria-labelledby="report-title">
       <div class="report-head">
         <h2 id="report-title">Comparison report</h2>
+        <div class="tabs" role="tablist">
+          <button role="tab" class="tab" id="tab-areas" aria-selected="true">1. Areas and similarity</button>
+          <button role="tab" class="tab" id="tab-metrics" aria-selected="false">2. Metric comparison</button>
+        </div>
         <div class="report-actions">
           <button class="btn ghost" id="report-csv">Download CSV</button>
           <button class="btn ghost" id="report-close" aria-label="Close report">✕</button>
         </div>
       </div>
-      <div class="report-body">
+      <div class="report-body" id="section-areas">
+        <div class="report-main" id="areas-main"></div>
+      </div>
+      <div class="report-body" id="section-metrics" hidden>
         <aside class="report-picker">
           <h3>Metrics</h3>
           <div id="metric-picker"></div>
         </aside>
-        <div class="report-main">
+        <div class="report-main" id="metrics-main">
           <div id="report-legend" class="report-legend"></div>
           <div id="report-charts"></div>
         </div>
