@@ -120,11 +120,30 @@ export function renderCriteriaControls(crit) {
   }));
 }
 
+// "Clearly higher / lower" GVA per job: a fixed factor either way, on group totals
+// (Σ GVA / Σ jobs). 1.25 = at least 25% higher, or at least 20% lower (1/1.25 = 0.8).
+// About 0.7 SD of log GVA per job across MSOAs, so well beyond small-area noise.
+export const GVA_FACTOR = 1.25;
+export const gvaPerJob = (idx) => {
+  let a = 0, b = 0;
+  for (const i of idx) { const g = D.values.gva.gva_m[i], j = D.values.gva.jobs[i]; if (g == null || j == null) return null; a += g; b += j; }
+  return b > 0 ? (a * 1e6) / b : null;
+};
+export const GVA_DIR_TEXT = { 1: `at least ${Math.round((GVA_FACTOR - 1) * 100)}% higher`,
+                      "-1": `at least ${Math.round((1 - 1 / GVA_FACTOR) * 100)}% lower` };
+
 let worker;
 export function runSimilarity(crit, selIdx) {
   const k = selIdx.length;
   let active = crit.filter((c) => c.w > 0);
   const notes = [];
+  const gvaDir = +document.getElementById("opt-gva").value;
+  const gvaSel = gvaDir ? gvaPerJob(selIdx) : null;
+  if (gvaDir && gvaSel == null) return Promise.reject(new Error("GVA per job isn't available for your selection, so the GVA option can't be used."));
+  if (gvaDir && active.some((c) => c.id === "gvajob")) {
+    active = active.filter((c) => c.id !== "gvajob");
+    notes.push("The GVA per job criterion was ignored because you asked for groups with clearly different GVA per job.");
+  }
   if (active.some((c) => c.coverage === "E") && selIdx.some(isWales)) {
     active = active.filter((c) => c.coverage !== "E");
     notes.push("Land use criteria were skipped because your selection includes Welsh areas (land use covers England only).");
@@ -145,26 +164,46 @@ export function runSimilarity(crit, selIdx) {
     if (!eligible[i]) continue;
     if (sameLad && ladSet.has(D.msoa.lad[i])) { eligible[i] = 0; continue; }
     for (const f of comps) if (f.num[i] == null || f.den[i] == null || !f.den[i]) { eligible[i] = 0; break; }
+    if (gvaDir && (D.values.gva.gva_m[i] == null || D.values.gva.jobs[i] == null)) eligible[i] = 0;
   }
+  // Group-level condition, applied in the worker before the best groups are picked
+  const gva = gvaDir ? {
+    num: D.values.gva.gva_m.map((x) => (x ?? 0) * 1e6), den: D.values.gva.jobs.map((x) => x ?? 0),
+    min: gvaDir > 0 ? gvaSel * GVA_FACTOR : 0, max: gvaDir < 0 ? gvaSel / GVA_FACTOR : Infinity
+  } : null;
 
   const payload = {
     n: D.n, adj: D.adj, k,
     feats: comps.map((f) => ({ num: f.num.map((x) => x ?? 0), den: f.den.map((x) => x ?? 0), log: !!f.log, mu: f.mu, sd: f.sd, w: f.w })),
     target: selIdx, eligible,
     x: D.msoa.x, y: D.msoa.y, area: D.values.density.den, pop: D.values.density.num,
-    popTol: popOpt ? 0.25 : 0,
+    popTol: popOpt ? 0.25 : 0, gva,
     nGroups: CFG.N_SIMILAR_GROUPS, lambda: 0.3
   };
   if (!worker) worker = new Worker("js/similarity.worker.js");
   return new Promise((resolve, reject) => {
-    worker.onmessage = (e) => resolve({
-      ...e.data, active: active.map((c) => ({ ...c })), notes,
-      options: { sameLad, popOpt }, k
-    });
+    worker.onmessage = (e) => {
+      const res = { ...e.data, active: active.map((c) => ({ ...c })), notes, options: { sameLad, popOpt, gvaDir }, k, gvaSel };
+      res.groups.forEach((g) => { g.gvaJob = gvaPerJob(g.members); });
+      if (gvaDir) {
+        const want = CFG.N_SIMILAR_GROUPS, cond = `GVA per job ${GVA_DIR_TEXT[gvaDir]} than your selection's ${fmtGva(gvaSel)}`;
+        res.gvaFlag = res.groups.length < want
+          ? (res.groups.length
+            ? (res.groups.length === 1
+              ? `Only 1 group (of the ${want} sought) has ${cond}. Showing that group only.`
+              : `Only ${res.groups.length} groups (of the ${want} sought) have ${cond}. Showing those only.`)
+            : `No groups have ${cond}.`)
+          : "";
+        res.gvaCond = cond;
+      }
+      resolve(res);
+    };
     worker.onerror = (e) => reject(e);
     worker.postMessage(payload);
   });
 }
+
+const fmtGva = (v) => fmt({ kind: "rate", prefix: "£", dp: 0 }, v);
 
 export function groupTitle(members) {
   return [...new Set(members.map((i) => D.msoa.ladnm[i]))].join(", ");
@@ -173,6 +212,7 @@ export function groupTitle(members) {
 export function methodHTML(res) {
   const crit = res.active.map((c) => `${esc(c.label)} (${weightLabel(c.w).toLowerCase()})`).join(", ");
   return `<p><b>How these were chosen:</b> groups of ${res.k} neighbouring MSOAs whose combined profile is closest to your selection's on ${crit}. <b>Distance</b> is the average gap across these criteria in standard deviations (0 = identical; below about 0.3 is a close match).</p>
+    ${res.gvaCond ? `<p>Only groups with ${esc(res.gvaCond)} were kept. GVA per job is the group's total GVA divided by its total jobs (2023).</p>` : ""}
     ${res.notes.length ? `<p class="warn">${res.notes.map(esc).join(" ")}</p>` : ""}
     <details><summary>More on the method, and why 5 groups</summary>
       <p>Your ${res.k} areas are combined into one profile by adding up their residents and land (not by averaging percentages). Each criterion is scored relative to all MSOAs, so criteria on different scales can be compared and weighted.</p>
@@ -183,13 +223,18 @@ export function methodHTML(res) {
 
 export function renderResults(res, colours, pinned, { onTogglePin, onZoom }) {
   const list = document.getElementById("sim-results");
+  const gvaLine = (g) => {
+    if (!res.gvaSel || g.gvaJob == null) return "";
+    const pct = Math.round((g.gvaJob / res.gvaSel - 1) * 100);
+    return ` · GVA per job ${fmtGva(g.gvaJob)} (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%)`;
+  };
   list.innerHTML = res.groups.map((g, gi) => `
     <li data-g="${gi}" class="${pinned.has(gi) ? "pinned" : ""}" title="Show this group in the data card">
       <span class="badge" style="background:${colours[gi]}">${gi + 1}</span>
       <div class="g-text">
         <div class="g-title">${esc(groupTitle(g.members))}</div>
         <div class="g-members">${g.members.map((i) => esc(displayName(i))).join(" · ")}</div>
-        <div class="muted">Distance ${g.d.toFixed(2)} · ${Math.round(g.pop).toLocaleString("en-GB")} residents</div>
+        <div class="muted">Distance ${g.d.toFixed(2)} · ${Math.round(g.pop).toLocaleString("en-GB")} residents${gvaLine(g)}</div>
       </div>
       <button class="zoom-btn" data-zoom="${gi}" aria-label="Zoom to group ${gi + 1}" title="Zoom to group">⌖</button>
     </li>`).join("");

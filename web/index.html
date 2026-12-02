@@ -54,6 +54,13 @@
           </details>
         </details>
         <div class="sim-options">
+          <label class="opt-gva" title="Clearly higher = at least 25% higher than your selection's GVA per job; clearly lower = at least 20% lower (a factor of 1.25 either way).">GVA per job vs selection
+            <select id="opt-gva">
+              <option value="0">Any</option>
+              <option value="1">Clearly higher (25%+ above)</option>
+              <option value="-1">Clearly lower (20%+ below)</option>
+            </select>
+          </label>
           <label><input type="checkbox" id="opt-same-lad"> Exclude groups in the same local authority</label>
           <label><input type="checkbox" id="opt-pop"> Similar total population (±25%)</label>
         </div>

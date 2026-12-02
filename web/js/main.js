@@ -155,7 +155,7 @@ function selectionChanged() {
   state.groups = []; state.sim = null; state.pinned.clear();
   showGroups([], togglePin);
   $("sim-results").innerHTML = "";
-  $("sim-status").textContent = "";
+  $("sim-status").textContent = ""; $("sim-status").classList.remove("warn");
   $("sim-method").hidden = true;
   $("sim-pin-help").hidden = true;
   refreshSelection();
@@ -182,7 +182,7 @@ function updateButtons() {
 async function findSimilar() {
   const idx = [...S.sel.idx];
   $("sim-run").disabled = true;
-  $("sim-status").textContent = "Searching…";
+  $("sim-status").textContent = "Searching…"; $("sim-status").classList.remove("warn"); $("sim-status").classList.add("muted");
   try {
     const res = await runSimilarity(state.crit, idx);
     state.sim = res;
@@ -190,9 +190,13 @@ async function findSimilar() {
     state.groups = res.groups.map((g, gi) => ({ ...g, name: `Group ${gi + 1}`, colour: GROUP_COLOURS[gi] }));
     showGroups(state.groups, togglePin);
     renderGroupList();
-    $("sim-status").textContent = state.groups.length
-      ? `Found ${state.groups.length} groups of ${idx.length} neighbouring MSOAs.`
-      : "No matching groups found. Try fewer criteria or turn off the options above.";
+    $("sim-status").textContent = res.gvaFlag
+      ? `${res.gvaFlag}${state.groups.length ? "" : " Try fewer criteria or turn off the options above."}`
+      : state.groups.length
+        ? `Found ${state.groups.length} groups of ${idx.length} neighbouring MSOAs${res.gvaCond ? ` with ${res.gvaCond}` : ""}.`
+        : "No matching groups found. Try fewer criteria or turn off the options above.";
+    $("sim-status").classList.toggle("warn", !!res.gvaFlag);
+    $("sim-status").classList.toggle("muted", !res.gvaFlag);
     $("sim-method").innerHTML = methodHTML(res);
     $("sim-method").hidden = !state.groups.length;
     $("sim-pin-help").hidden = !state.groups.length;
@@ -205,7 +209,7 @@ async function findSimilar() {
   }
 }
 function renderGroupList() {
-  renderResults({ groups: state.groups }, GROUP_COLOURS, state.pinned, { onTogglePin: togglePin, onZoom: zoomGroup });
+  renderResults({ groups: state.groups, gvaSel: state.sim?.gvaSel }, GROUP_COLOURS, state.pinned, { onTogglePin: togglePin, onZoom: zoomGroup });
 }
 const MAX_PINNED = 4;   // keeps the data card within the map without scrolling
 function togglePin(gi) {

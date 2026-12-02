@@ -17,7 +17,7 @@ self.onmessage = (e) => {
 };
 
 function search(p) {
-  const { n, adj, feats, target, k, eligible, x, y, area, pop, popTol, nGroups, lambda } = p;
+  const { n, adj, feats, target, k, eligible, x, y, area, pop, popTol, gva, nGroups, lambda } = p;
   const F = feats.length;
   const wSum = feats.reduce((a, f) => a + f.w, 0);
 
@@ -81,6 +81,12 @@ function search(p) {
     if (failed) continue;
     const gp = members.reduce((a, i) => a + pop[i], 0);
     if (popTol > 0 && Math.abs(gp - targetPop) / targetPop > popTol) continue;
+    if (gva) {
+      let a = 0, b = 0;
+      for (const i of members) { a += gva.num[i]; b += gva.den[i]; }
+      const r = b > 0 ? a / b : NaN;
+      if (!(r >= gva.min && r <= gva.max)) continue;
+    }
     const d = dist(-1);
     const c = compact(members);
     groups.push({ members, d, c, score: d + lambda * c, pop: gp });

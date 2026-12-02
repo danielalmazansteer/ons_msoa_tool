@@ -1,5 +1,5 @@
 import { D, allMetrics, metricsOf, msoaValue, groupValue, ewStats, fmt, fmtTick, displayName, coverageNote } from "./data.js";
-import { compValue, fmtComp, critGap, weightLabel, groupTitle } from "./similarity.js";
+import { compValue, fmtComp, critGap, weightLabel, groupTitle, gvaPerJob, GVA_FACTOR, GVA_DIR_TEXT } from "./similarity.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const DEFAULT_METRICS = ["land.residential", "land.industry_commerce", "ruc.UN1", "density", "age.a65p", "cob.uk",
@@ -14,6 +14,8 @@ let tab = "areas";
 export function openReport(g, simResult) {
   groups = g;
   sim = simResult;
+  // The GVA per job condition is part of how groups were chosen, so always chart it
+  if (sim?.options?.gvaDir) chosen.add("gva.per_job");
   document.getElementById("report").hidden = false;
   renderPicker();
   showTab(tab);
@@ -35,6 +37,7 @@ export function showTab(t) {
 
 // ---- Section 1: areas and similarity ------------------------------------------------------
 const gapLabel = (g) => g == null ? "n/a" : g < 0.25 ? "very close" : g < 0.5 ? "close" : g < 1 ? "moderate gap" : "large gap";
+const fmtGva = (v) => fmt({ kind: "rate", prefix: "£", dp: 0 }, v);
 const popOf = (idx) => idx.reduce((a, i) => a + (D.values.density.num[i] || 0), 0);
 
 function msoaTable(idx) {
@@ -57,7 +60,8 @@ function renderAreas() {
   } else {
     const crit = sim.active.map((c) => `<li><b>${esc(c.label)}</b> (${weightLabel(c.w).toLowerCase()} weight)${c.help ? ": " + esc(c.help) : ""}</li>`).join("");
     const opts = [sim.options.sameLad ? "groups in the same local authority as your selection were excluded" : "",
-      sim.options.popOpt ? "groups had to be within ±25% of your selection's population" : ""].filter(Boolean);
+      sim.options.popOpt ? "groups had to be within ±25% of your selection's population" : "",
+      sim.options.gvaDir ? `groups had to have GVA per job ${GVA_DIR_TEXT[sim.options.gvaDir]} than your selection's ${fmtGva(sim.gvaSel)} (a fixed factor of ${GVA_FACTOR} either way, on each group's total GVA divided by its total jobs, 2023)` : ""].filter(Boolean);
     intro = `<p><b>How the comparison groups were chosen.</b> Your ${sim.k} MSOAs were combined into one profile by adding up their residents and land, then compared on these criteria:</p>
       <ul>${crit}</ul>
       <p>Each criterion is measured relative to all MSOAs (in standard deviations, so different criteria are comparable). Starting from every eligible MSOA, the tool grew groups of ${sim.k} neighbouring MSOAs, at each step adding the neighbour that kept the group's combined profile closest to yours, with a small penalty for straggly shapes. Groups were ranked by <b>distance</b>, the weighted average gap across the criteria (0 = identical; below about 0.3 is a close match). The 5 best groups that don't overlap each other or touch your selection are shown${opts.length ? "; " + opts.join(" and ") : ""}. ${sim.candidates.toLocaleString("en-GB")} candidate groups were compared.</p>
@@ -75,7 +79,18 @@ function renderAreas() {
           ${k === 0 ? `<td rowspan="${c.comps.length}"><span class="gap-pill">${gap == null ? "n/a" : gap.toFixed(2)} · ${gapLabel(gap)}</span></td>` : ""}</tr>`;
       });
     }).join("");
-    return `<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Your selection</th><th class="num">${esc(g.name)}</th><th>Gap (SD)</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return `<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Your selection</th><th class="num">${esc(g.name)}</th><th>Gap (SD)</th></tr></thead><tbody>${rows}${gvaCondRow(g)}</tbody></table>`;
+  };
+  // GVA per job condition: the group's value, its % difference and whether it meets the rule
+  const gvaCondRow = (g) => {
+    const dir = sim?.options?.gvaDir;
+    if (!dir) return "";
+    const a = sim.gvaSel, b = gvaPerJob(g.members);
+    const pct = b == null ? null : Math.round((b / a - 1) * 100);
+    const ok = b != null && (dir > 0 ? b >= a * GVA_FACTOR : b <= a / GVA_FACTOR);
+    return `<tr class="cond-row"><td>GVA per job <span class='muted'>(condition: ${esc(GVA_DIR_TEXT[dir])})</span></td>
+      <td class="num">${fmtGva(a)}</td><td class="num">${fmtGva(b)}</td>
+      <td><span class="gap-pill ${ok ? "ok" : "bad"}">${pct == null ? "n/a" : `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%`} · ${ok ? "✓ meets" : "✗ fails"}</span></td></tr>`;
   };
 
   // The selection's own profile on the criteria (vs E&W), so its card has the same four
@@ -88,6 +103,8 @@ function renderAreas() {
   const selProfile = !sim ? "<div></div>" : `<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Your selection</th><th class="num">${sim.active.some((c) => c.coverage === "E") ? "E&amp;W / England" : "E&amp;W"}</th></tr></thead><tbody>
     ${sim.active.flatMap((c) => c.comps.map((f) => `<tr><td>${esc(f.label)}${f.note ? ` <span class='muted'>(${esc(f.note)})</span>` : ""}</td>
       <td class="num">${fmtComp(f, compValue(f, selG.members)?.display)}</td><td class="num">${fmtComp(f, ewComp(f))}</td></tr>`)).join("")}
+    ${sim.options?.gvaDir ? `<tr class="cond-row"><td>GVA per job <span class='muted'>(condition: groups ${esc(GVA_DIR_TEXT[sim.options.gvaDir])})</span></td>
+      <td class="num">${fmtGva(sim.gvaSel)}</td><td class="num">${fmtGva(gvaPerJob([...Array(D.n).keys()]))}</td></tr>` : ""}
     </tbody></table>`;
 
   host.innerHTML = `<div class="areas-intro">${intro}</div>

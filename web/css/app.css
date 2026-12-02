@@ -184,6 +184,8 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
 .feat-row select { font-size: 12px; padding: 2px 4px; }
 .feat-row .note { grid-column: 1 / -1; color: var(--muted); font-size: 11px; margin-top: -2px; }
 .sim-options { margin-top: 8px; display: grid; gap: 4px; font-size: 12px; }
+.sim-options .opt-gva { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sim-options .opt-gva select { font-size: 12px; padding: 2px 4px; }
 .sim-results { list-style: none; padding: 0; margin: 8px 0 0; }
 .sim-results li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-top: 1px solid var(--grid); cursor: pointer; }
 .sim-results li:hover { background: var(--surface-2); }
@@ -238,6 +240,9 @@ select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid 
 .tbl td { border-bottom: 1px solid var(--grid); padding: 3px 6px 3px 0; vertical-align: top; }
 .tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .gap-pill { display: inline-block; padding: 0 6px; border-radius: 10px; font-size: 11px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
+.gap-pill.ok { color: var(--ink); font-weight: 600; }
+.gap-pill.bad { color: var(--warn); font-weight: 600; }
+.tbl tr.cond-row td { border-top: 1px dashed var(--axis); }
 
 .tooltip { position: fixed; z-index: 40; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
   box-shadow: var(--shadow); border-radius: 6px; padding: 6px 8px; font-size: 12px; max-width: 280px; }
